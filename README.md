@@ -10,9 +10,11 @@ A Home Assistant integration that watches the National Weather Service for warni
 - Updates to a warning are recognized, so an extended warning doesn't set off your phone a second time.
 - Remembers what it already alerted on across restarts and reloads.
 
-## Install (HACS)
+## Install
 
-1. HACS → ⋮ → **Custom repositories** → add `https://github.com/zeroClearAmerican/ha-nws-polygon-alerts`, category **Integration**.
+[![Open your Home Assistant instance and show this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=zeroClearAmerican&repository=ha-nws-polygon-alerts&category=integration)
+
+1. Click the badge above, or add it by hand: in HACS (or the Marketplace), open ⋮ → **Custom repositories**, add `https://github.com/zeroClearAmerican/ha-nws-polygon-alerts`, and pick the **Integration** category.
 2. Install **NWS Polygon Alerts** and restart Home Assistant.
 3. **Settings → Devices & services → Add integration → NWS Polygon Alerts**.
 4. Name the location and drop the pin. Repeat for each location.
@@ -112,6 +114,7 @@ automation:
 3. Alerts with no polygon (watches, most advisories) only count if **Also match alerts without a polygon** is on.
 4. Cancellations, test messages and alerts past their end time are ignored.
 
+<!-- ha-marketplace:exclude-start -->
 ## Development
 
 `custom_components/nws_polygon_alerts/alerts.py` has no Home Assistant imports. Test it with:
@@ -120,4 +123,5 @@ automation:
 python3 -m unittest discover tests
 ```
 
-To release: bump `version` in `manifest.json`, then tag and publish a GitHub release (`v0.1.1`, …). HACS will offer the update.
+To release: bump `version` in `manifest.json`, then tag and publish a GitHub release (`v0.1.1`, …), not just a tag. HACS and the Marketplace will offer the update.
+<!-- ha-marketplace:exclude-end -->
