@@ -89,6 +89,9 @@ class Alert:
     references: tuple[str, ...]
     has_polygon: bool
     url: str
+    # Kept so a cleared alert can be checked against a moved location. Not part
+    # of as_dict() (too big for attributes and events); stored separately.
+    geometry: dict[str, Any] | None = field(default=None, compare=False, repr=False)
 
     @classmethod
     def from_feature(cls, feature: dict[str, Any]) -> Alert:
@@ -117,6 +120,7 @@ class Alert:
             ),
             has_polygon=bool(geometry),
             url=feature.get("id") or p.get("@id") or "",
+            geometry=geometry or None,
         )
 
     @classmethod
@@ -141,6 +145,7 @@ class Alert:
             references=tuple(d.get("references") or ()),
             has_polygon=bool(d.get("has_polygon")),
             url=d.get("url", ""),
+            geometry=d.get("geometry"),
         )
 
     @property
@@ -183,21 +188,22 @@ def match_alerts(
     features: Iterable[dict[str, Any]],
     lat: float,
     lon: float,
-    events: set[str],
+    events: set[str] | None,
     include_zone_alerts: bool,
     now: datetime | None = None,
 ) -> dict[str, Alert]:
     """Filter raw GeoJSON features down to alerts that cover the point.
 
-    Alerts with a polygon must contain the point. Alerts without a polygon
-    (zone/county based, e.g. watches) only match if include_zone_alerts is set;
-    the API's ?point= query already limited those to zones containing the point.
+    `events=None` means every event type. Alerts with a polygon must contain
+    the point. Alerts without a polygon (zone/county based, e.g. watches) only
+    match if include_zone_alerts is set; the API's ?point= query already limited
+    those to zones containing the point.
     """
     now = now or datetime.now(timezone.utc)
     matched: dict[str, Alert] = {}
     for feature in features:
         props = feature.get("properties") or {}
-        if props.get("event") not in events:
+        if events is not None and props.get("event") not in events:
             continue
         if props.get("messageType") == "Cancel":
             continue
@@ -216,7 +222,55 @@ def match_alerts(
     return matched
 
 
+# ---------------------------------------------------------------- categories
+
+# NWS event names end in their product kind ("Flood Watch", "Wind Advisory").
+CATEGORY_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "warning": ("Warning",),
+    "watch": ("Watch",),
+    "advisory": ("Advisory",),
+    "statement": ("Statement", "Outlook"),
+}
+CATEGORIES: tuple[str, ...] = (*CATEGORY_SUFFIXES, "other")
+
+
+def categorize(event: str) -> str:
+    """Category of an NWS event name; anything unrecognised is "other"."""
+    for category, suffixes in CATEGORY_SUFFIXES.items():
+        if event.endswith(suffixes):
+            return category
+    return "other"
+
+
+def by_category(alerts: Iterable[Alert]) -> dict[str, list[Alert]]:
+    grouped: dict[str, list[Alert]] = {c: [] for c in CATEGORIES}
+    for alert in alerts:
+        grouped[categorize(alert.event)].append(alert)
+    return grouped
+
+
 # ---------------------------------------------------------------- tracking
+
+CLEAR_ENDED = "ended"
+CLEAR_LEFT_AREA = "left_area"
+
+
+def clear_reason(alert: Alert, lat: float, lon: float, moved: bool, now: datetime) -> str:
+    """Why an alert stopped matching: it ended, or the location moved out of it.
+
+    The API is queried by point, so after a move an alert can vanish from the
+    response just because we're no longer in its zones. The polygon (when there
+    is one) tells the two cases apart. Zone-only alerts fall back to whether the
+    location moved since the last check.
+    """
+    if alert.is_expired(now):
+        return CLEAR_ENDED
+    if alert.geometry:
+        if point_in_geometry(lat, lon, alert.geometry):
+            return CLEAR_ENDED
+        return CLEAR_LEFT_AREA
+    return CLEAR_LEFT_AREA if moved else CLEAR_ENDED
+
 
 
 @dataclass

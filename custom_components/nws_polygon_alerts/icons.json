@@ -4,10 +4,16 @@
       "tornado_warning": { "default": "mdi:weather-tornado" },
       "severe_thunderstorm_warning": { "default": "mdi:weather-lightning-rainy" },
       "any_alert": { "default": "mdi:alert-outline", "state": { "on": "mdi:alert" } },
-      "api_problem": { "default": "mdi:cloud-check-outline", "state": { "on": "mdi:cloud-alert" } }
+      "api_problem": { "default": "mdi:cloud-check-outline", "state": { "on": "mdi:cloud-alert" } },
+      "location_unavailable": { "default": "mdi:map-marker-check-outline", "state": { "on": "mdi:map-marker-alert" } }
     },
     "sensor": {
-      "active_alerts": { "default": "mdi:alert-circle-outline" }
+      "active_alerts": { "default": "mdi:alert-circle-outline" },
+      "warnings": { "default": "mdi:alert-octagon-outline" },
+      "watches": { "default": "mdi:eye-outline" },
+      "advisories": { "default": "mdi:information-outline" },
+      "statements": { "default": "mdi:message-text-outline" },
+      "other_alerts": { "default": "mdi:bullhorn-outline" }
     },
     "button": {
       "send_test_alert": { "default": "mdi:bell-ring-outline" }

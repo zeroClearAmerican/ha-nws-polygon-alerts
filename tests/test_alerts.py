@@ -134,5 +134,64 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual([x.id for x in c.new], ["b"])
 
 
+class ClearReasonTests(unittest.TestCase):
+    FAR = (30.5, -79.5)
+
+    def alert(self, geometry=POLY, ends=LATER):
+        return alerts.Alert.from_feature(feature("a", geometry=geometry, ends=ends))
+
+    def test_polygon_still_contains_point_is_ended(self):
+        self.assertEqual(alerts.clear_reason(self.alert(), *HOME, True, NOW), "ended")
+
+    def test_moved_out_of_polygon_is_left_area(self):
+        self.assertEqual(
+            alerts.clear_reason(self.alert(), *self.FAR, True, NOW), "left_area"
+        )
+
+    def test_expired_is_ended_even_after_moving(self):
+        a = self.alert(ends=(NOW - timedelta(minutes=1)).isoformat())
+        self.assertEqual(alerts.clear_reason(a, *self.FAR, True, NOW), "ended")
+
+    def test_zone_alert_uses_moved_flag(self):
+        a = self.alert(geometry=None)
+        self.assertEqual(alerts.clear_reason(a, *HOME, True, NOW), "left_area")
+        self.assertEqual(alerts.clear_reason(a, *HOME, False, NOW), "ended")
+
+    def test_geometry_survives_storage(self):
+        a = self.alert()
+        restored = alerts.Alert.from_dict({**a.as_dict(), "geometry": a.geometry})
+        self.assertEqual(restored.geometry, POLY)
+        self.assertNotIn("geometry", a.as_dict())
+        # Data saved by older versions has no geometry; still loads.
+        self.assertIsNone(alerts.Alert.from_dict(a.as_dict()).geometry)
+
+
+class CategoryTests(unittest.TestCase):
+    def test_categorize(self):
+        cases = {
+            "Tornado Warning": "warning",
+            "Red Flag Warning": "warning",
+            "Severe Thunderstorm Watch": "watch",
+            "Wind Advisory": "advisory",
+            "Special Weather Statement": "statement",
+            "Hazardous Weather Outlook": "statement",
+            "Air Quality Alert": "other",
+            "Child Abduction Emergency": "other",
+            "Administrative Message": "other",
+            "Short Term Forecast": "other",
+        }
+        for event, category in cases.items():
+            self.assertEqual(alerts.categorize(event), category, event)
+
+    def test_match_all_events(self):
+        f = [feature("a", geometry=POLY), feature("w", "Flood Watch")]
+        m = alerts.match_alerts(f, *HOME, None, True, NOW)
+        self.assertEqual(set(m), {"a", "w"})
+        grouped = alerts.by_category(m.values())
+        self.assertEqual([a.id for a in grouped["watch"]], ["w"])
+        self.assertEqual(grouped["advisory"], [])
+        self.assertEqual(set(grouped), set(alerts.CATEGORIES))
+
+
 if __name__ == "__main__":
     unittest.main()
