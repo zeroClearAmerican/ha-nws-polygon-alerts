@@ -1,4 +1,4 @@
-"""Binary sensors: per-warning-type, any-alert, and API problem."""
+"""Binary sensors: per-warning-type, any-alert, API problem, location problem."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from .const import (
     TORNADO_WARNING,
 )
 from .coordinator import NWSAlertsCoordinator, NWSConfigEntry
-from .entity import NWSAlertsEntity
+from .entity import NWSAlertsEntity, alerts_attr
 
 # (translation/unique key, NWS event name, option that enables it)
 WARNING_SENSORS = (
@@ -40,33 +40,26 @@ async def async_setup_entry(
     entities: list[BinarySensorEntity] = []
     registry = er.async_get(hass)
 
+    def remove_stale(key: str) -> None:
+        # Don't leave behind a sensor that can never turn on.
+        if entity_id := registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{entry.entry_id}_{key}"
+        ):
+            registry.async_remove(entity_id)
+
     for key, event, option in WARNING_SENSORS:
         if coordinator.options[option]:
             entities.append(WarningBinarySensor(coordinator, key, event))
-        elif entity_id := registry.async_get_entity_id(
-            "binary_sensor", DOMAIN, f"{entry.entry_id}_{key}"
-        ):
-            # Monitoring was turned off; don't leave a sensor that's always "off".
-            registry.async_remove(entity_id)
+        else:
+            remove_stale(key)
 
     entities.append(AnyAlertBinarySensor(coordinator))
     entities.append(ProblemBinarySensor(coordinator))
+    if coordinator.location_entity:
+        entities.append(LocationProblemBinarySensor(coordinator))
+    else:
+        remove_stale(LocationProblemBinarySensor.KEY)
     async_add_entities(entities)
-
-
-def _alerts_attr(alerts: list[Any]) -> dict[str, Any]:
-    return {
-        "alerts": [
-            {
-                "event": a.event,
-                "headline": a.headline,
-                "severity": a.severity,
-                "expires": a.end_time.isoformat() if a.end_time else None,
-                "id": a.id,
-            }
-            for a in alerts
-        ]
-    }
 
 
 class WarningBinarySensor(NWSAlertsEntity, BinarySensorEntity):
@@ -96,7 +89,7 @@ class WarningBinarySensor(NWSAlertsEntity, BinarySensorEntity):
                 expires=latest.end_time.isoformat() if latest.end_time else None,
                 sender=latest.sender,
             )
-        return attrs | _alerts_attr(matching)
+        return attrs | alerts_attr(matching)
 
 
 class AnyAlertBinarySensor(NWSAlertsEntity, BinarySensorEntity):
@@ -111,7 +104,7 @@ class AnyAlertBinarySensor(NWSAlertsEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return _alerts_attr(list(self.coordinator.data.alerts.values()))
+        return alerts_attr(self.coordinator.data.alerts.values())
 
 
 class ProblemBinarySensor(NWSAlertsEntity, BinarySensorEntity):
@@ -133,4 +126,29 @@ class ProblemBinarySensor(NWSAlertsEntity, BinarySensorEntity):
             "failure_threshold": FAILURE_THRESHOLD,
             "last_error": d.last_error,
             "last_success": d.last_success.isoformat() if d.last_success else None,
+        }
+
+
+class LocationProblemBinarySensor(NWSAlertsEntity, BinarySensorEntity):
+    """On while the followed entity has no position and the last known one is used."""
+
+    KEY = "location_unavailable"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: NWSAlertsCoordinator) -> None:
+        super().__init__(coordinator, self.KEY)
+
+    @property
+    def is_on(self) -> bool:
+        return not self.coordinator.data.location_available
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        c = self.coordinator
+        return {
+            "location_entity": c.location_entity,
+            "latitude": c.lat,
+            "longitude": c.lon,
+            "quiet_zone": c.data.quiet_zone,
         }

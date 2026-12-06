@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import Any
+
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .alerts import Alert
 from .const import DOMAIN
 from .coordinator import NWSAlertsCoordinator
 
@@ -25,3 +29,19 @@ class NWSAlertsEntity(CoordinatorEntity[NWSAlertsCoordinator]):
             entry_type=DeviceEntryType.SERVICE,
             configuration_url="https://www.weather.gov/",
         )
+
+
+def alerts_attr(alerts: Iterable[Alert]) -> dict[str, Any]:
+    """Short per-alert summaries for state attributes."""
+    return {
+        "alerts": [
+            {
+                "event": a.event,
+                "headline": a.headline,
+                "severity": a.severity,
+                "expires": a.end_time.isoformat() if a.end_time else None,
+                "id": a.id,
+            }
+            for a in alerts
+        ]
+    }

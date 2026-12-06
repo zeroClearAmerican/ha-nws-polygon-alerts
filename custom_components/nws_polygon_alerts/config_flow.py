@@ -20,6 +20,8 @@ from homeassistant.helpers.selector import (
     BooleanSelector,
     DeviceSelector,
     DeviceSelectorConfig,
+    EntitySelector,
+    EntitySelectorConfig,
     LocationSelector,
     LocationSelectorConfig,
     NumberSelector,
@@ -40,6 +42,7 @@ from .const import (
     CONF_CRITICAL_EVENTS,
     CONF_INCLUDE_ZONE_ALERTS,
     CONF_LOCATION,
+    CONF_LOCATION_ENTITY,
     CONF_NOTIFY_ON_CLEAR,
     CONF_NOTIFY_ON_UPDATE,
     CONF_NOTIFY_DEVICES,
@@ -48,6 +51,8 @@ from .const import (
     CONF_OTHER_MESSAGE,
     CONF_OTHER_TITLE,
     CONF_PERSISTENT,
+    CONF_QUIET_ZONES,
+    CONF_QUIET_ZONES_ENABLED,
     CONF_SCAN_INTERVAL,
     CONF_TORNADO,
     CONF_TORNADO_MESSAGE,
@@ -57,11 +62,13 @@ from .const import (
     CONF_TSTORM_TITLE,
     DEFAULT_OPTIONS,
     DOMAIN,
+    LOCATION_ENTITY_DOMAINS,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
     SEVERE_TSTORM_WARNING,
     TORNADO_WARNING,
 )
+from .location import entity_position
 
 MESSAGE_SECTIONS = {
     "tornado": (CONF_TORNADO_TITLE, CONF_TORNADO_MESSAGE),
@@ -81,6 +88,10 @@ def _unique_id(lat: float, lon: float) -> str:
     return f"{lat:.4f},{lon:.4f}"
 
 
+def _entity_unique_id(entity_id: str) -> str:
+    return f"entity:{entity_id}"
+
+
 async def _validate_location(hass: HomeAssistant, lat: float, lon: float) -> str | None:
     """Return an error key, or None if the API accepts the point."""
     try:
@@ -92,6 +103,18 @@ async def _validate_location(hass: HomeAssistant, lat: float, lon: float) -> str
     return None
 
 
+async def _validate_entity(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Return an error key, or None if the entity has a position the API accepts."""
+    if (pos := entity_position(hass, entity_id)) is None:
+        return "no_position"
+    return await _validate_location(hass, *pos)
+
+
+def _friendly_name(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    return state.name if state else entity_id
+
+
 def _location_schema(name: str, lat: float, lon: float) -> dict[Any, Any]:
     return {
         vol.Required(CONF_NAME, default=name): TextSelector(),
@@ -101,10 +124,48 @@ def _location_schema(name: str, lat: float, lon: float) -> dict[Any, Any]:
     }
 
 
+def _entity_schema() -> dict[Any, Any]:
+    # Name is optional here: blank means "use the entity's name".
+    return {
+        vol.Optional(CONF_NAME): TextSelector(),
+        vol.Required(CONF_LOCATION_ENTITY): EntitySelector(
+            EntitySelectorConfig(domain=LOCATION_ENTITY_DOMAINS)
+        ),
+    }
+
+
+def _setup_schema() -> dict[Any, Any]:
+    """Fields shared by both ways of adding a location."""
+    return {
+        vol.Required(CONF_TORNADO, default=True): BooleanSelector(),
+        vol.Required(CONF_TSTORM, default=True): BooleanSelector(),
+        vol.Optional(CONF_NOTIFY_DEVICES, default=[]): _device_selector(),
+    }
+
+
 class NWSAlertsConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
+    def _create(
+        self, title: str, data: dict[str, Any], user_input: dict[str, Any]
+    ) -> ConfigFlowResult:
+        return self.async_create_entry(
+            title=title,
+            data=data,
+            options={
+                **DEFAULT_OPTIONS,
+                CONF_TORNADO: user_input[CONF_TORNADO],
+                CONF_TSTORM: user_input[CONF_TSTORM],
+                CONF_NOTIFY_DEVICES: user_input.get(CONF_NOTIFY_DEVICES, []),
+            },
+        )
+
     async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="user", menu_options=["pin", "entity"])
+
+    async def async_step_pin(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -114,15 +175,10 @@ class NWSAlertsConfigFlow(ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(_unique_id(lat, lon))
             self._abort_if_unique_id_configured()
             if not (error := await _validate_location(self.hass, lat, lon)):
-                return self.async_create_entry(
-                    title=user_input[CONF_NAME],
-                    data={CONF_LOCATION: {CONF_LATITUDE: lat, CONF_LONGITUDE: lon}},
-                    options={
-                        **DEFAULT_OPTIONS,
-                        CONF_TORNADO: user_input[CONF_TORNADO],
-                        CONF_TSTORM: user_input[CONF_TSTORM],
-                        CONF_NOTIFY_DEVICES: user_input.get(CONF_NOTIFY_DEVICES, []),
-                    },
+                return self._create(
+                    user_input[CONF_NAME],
+                    {CONF_LOCATION: {CONF_LATITUDE: lat, CONF_LONGITUDE: lon}},
+                    user_input,
                 )
             errors["base"] = error
 
@@ -132,16 +188,57 @@ class NWSAlertsConfigFlow(ConfigFlow, domain=DOMAIN):
                 **_location_schema(
                     default_name, self.hass.config.latitude, self.hass.config.longitude
                 ),
-                vol.Required(CONF_TORNADO, default=True): BooleanSelector(),
-                vol.Required(CONF_TSTORM, default=True): BooleanSelector(),
-                vol.Optional(CONF_NOTIFY_DEVICES, default=[]): _device_selector(),
+                **_setup_schema(),
             }
         )
         if user_input is not None:
             schema = self.add_suggested_values_to_schema(schema, user_input)
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="pin", data_schema=schema, errors=errors)
+
+    async def async_step_entity(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            entity_id = user_input[CONF_LOCATION_ENTITY]
+            await self.async_set_unique_id(_entity_unique_id(entity_id))
+            self._abort_if_unique_id_configured()
+            if not (error := await _validate_entity(self.hass, entity_id)):
+                return self._create(
+                    user_input.get(CONF_NAME) or _friendly_name(self.hass, entity_id),
+                    {CONF_LOCATION_ENTITY: entity_id},
+                    user_input,
+                )
+            errors["base"] = error
+
+        schema = vol.Schema({**_entity_schema(), **_setup_schema()})
+        if user_input is not None:
+            schema = self.add_suggested_values_to_schema(schema, user_input)
+        return self.async_show_form(step_id="entity", data_schema=schema, errors=errors)
+
+    # -------------------------------------------------------- reconfigure
 
     async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="reconfigure",
+            menu_options=["reconfigure_pin", "reconfigure_entity"],
+        )
+
+    async def _async_finish_reconfigure(
+        self, unique_id: str, title: str, data: dict[str, Any]
+    ) -> ConfigFlowResult:
+        entry = self._get_reconfigure_entry()
+        await self.async_set_unique_id(unique_id)
+        if entry.unique_id != self.unique_id:
+            self._abort_if_unique_id_configured()
+        # data= replaces the whole dict, so switching modes drops the old key.
+        return self.async_update_reload_and_abort(
+            entry, unique_id=unique_id, title=title, data=data
+        )
+
+    async def async_step_reconfigure_pin(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
@@ -149,25 +246,53 @@ class NWSAlertsConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             loc = user_input[CONF_LOCATION]
             lat, lon = float(loc[CONF_LATITUDE]), float(loc[CONF_LONGITUDE])
-            await self.async_set_unique_id(_unique_id(lat, lon))
-            if entry.unique_id != self.unique_id:
-                self._abort_if_unique_id_configured()
             if not (error := await _validate_location(self.hass, lat, lon)):
-                return self.async_update_reload_and_abort(
-                    entry,
-                    unique_id=self.unique_id,
-                    title=user_input[CONF_NAME],
-                    data={CONF_LOCATION: {CONF_LATITUDE: lat, CONF_LONGITUDE: lon}},
+                return await self._async_finish_reconfigure(
+                    _unique_id(lat, lon),
+                    user_input[CONF_NAME],
+                    {CONF_LOCATION: {CONF_LATITUDE: lat, CONF_LONGITUDE: lon}},
                 )
             errors["base"] = error
 
-        loc = entry.data[CONF_LOCATION]
+        if loc := entry.data.get(CONF_LOCATION):
+            lat, lon = loc[CONF_LATITUDE], loc[CONF_LONGITUDE]
+        else:
+            lat, lon = self.hass.config.latitude, self.hass.config.longitude
         return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=vol.Schema(
-                _location_schema(entry.title, loc[CONF_LATITUDE], loc[CONF_LONGITUDE])
-            ),
+            step_id="reconfigure_pin",
+            data_schema=vol.Schema(_location_schema(entry.title, lat, lon)),
             errors=errors,
+        )
+
+    async def async_step_reconfigure_entity(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            entity_id = user_input[CONF_LOCATION_ENTITY]
+            if not (error := await _validate_entity(self.hass, entity_id)):
+                return await self._async_finish_reconfigure(
+                    _entity_unique_id(entity_id),
+                    user_input.get(CONF_NAME) or _friendly_name(self.hass, entity_id),
+                    {CONF_LOCATION_ENTITY: entity_id},
+                )
+            errors["base"] = error
+
+        schema = self.add_suggested_values_to_schema(
+            vol.Schema(_entity_schema()),
+            user_input
+            or {
+                k: v
+                for k, v in (
+                    (CONF_NAME, entry.title),
+                    (CONF_LOCATION_ENTITY, entry.data.get(CONF_LOCATION_ENTITY)),
+                )
+                if v
+            },
+        )
+        return self.async_show_form(
+            step_id="reconfigure_entity", data_schema=schema, errors=errors
         )
 
     @staticmethod
@@ -268,42 +393,50 @@ class NWSAlertsOptionsFlow(OptionsFlow):
         events = [TORNADO_WARNING, SEVERE_TSTORM_WARNING, *o[CONF_OTHER_EVENTS]]
         events += [e for e in o[CONF_CRITICAL_EVENTS] if e not in events]
 
-        schema = vol.Schema(
-            {
-                vol.Optional(
-                    CONF_NOTIFY_DEVICES, default=o[CONF_NOTIFY_DEVICES]
-                ): _device_selector(),
-                vol.Optional(
-                    CONF_NOTIFY_SERVICES, default=o[CONF_NOTIFY_SERVICES]
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=services,
-                        multiple=True,
-                        custom_value=True,
-                        mode=SelectSelectorMode.DROPDOWN,
-                    )
-                ),
-                vol.Optional(
-                    CONF_CRITICAL_EVENTS, default=o[CONF_CRITICAL_EVENTS]
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=events,
-                        multiple=True,
-                        custom_value=True,
-                        sort=False,
-                        mode=SelectSelectorMode.DROPDOWN,
-                    )
-                ),
-                vol.Required(CONF_PERSISTENT, default=o[CONF_PERSISTENT]): BooleanSelector(),
-                vol.Required(
-                    CONF_NOTIFY_ON_UPDATE, default=o[CONF_NOTIFY_ON_UPDATE]
-                ): BooleanSelector(),
-                vol.Required(
-                    CONF_NOTIFY_ON_CLEAR, default=o[CONF_NOTIFY_ON_CLEAR]
-                ): BooleanSelector(),
-            }
+        fields: dict[Any, Any] = {
+            vol.Optional(
+                CONF_NOTIFY_DEVICES, default=o[CONF_NOTIFY_DEVICES]
+            ): _device_selector(),
+            vol.Optional(
+                CONF_NOTIFY_SERVICES, default=o[CONF_NOTIFY_SERVICES]
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=services,
+                    multiple=True,
+                    custom_value=True,
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(
+                CONF_CRITICAL_EVENTS, default=o[CONF_CRITICAL_EVENTS]
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=events,
+                    multiple=True,
+                    custom_value=True,
+                    sort=False,
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(CONF_PERSISTENT, default=o[CONF_PERSISTENT]): BooleanSelector(),
+            vol.Required(
+                CONF_NOTIFY_ON_UPDATE, default=o[CONF_NOTIFY_ON_UPDATE]
+            ): BooleanSelector(),
+            vol.Required(
+                CONF_NOTIFY_ON_CLEAR, default=o[CONF_NOTIFY_ON_CLEAR]
+            ): BooleanSelector(),
+        }
+        if self.config_entry.data.get(CONF_LOCATION_ENTITY):
+            # Only meaningful when the location moves.
+            fields[
+                vol.Required(CONF_QUIET_ZONES_ENABLED, default=o[CONF_QUIET_ZONES_ENABLED])
+            ] = BooleanSelector()
+            fields[
+                vol.Optional(CONF_QUIET_ZONES, default=o[CONF_QUIET_ZONES])
+            ] = EntitySelector(EntitySelectorConfig(domain="zone", multiple=True))
+        return self.async_show_form(
+            step_id="notifications", data_schema=vol.Schema(fields)
         )
-        return self.async_show_form(step_id="notifications", data_schema=schema)
 
     # -------------------------------------------------------- messages
 

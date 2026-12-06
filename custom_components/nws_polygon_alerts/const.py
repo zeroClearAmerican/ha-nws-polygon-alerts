@@ -15,8 +15,12 @@ USER_AGENT: Final = (
 TORNADO_WARNING: Final = "Tornado Warning"
 SEVERE_TSTORM_WARNING: Final = "Severe Thunderstorm Warning"
 
-# ---- config entry data ----
-CONF_LOCATION: Final = "location"
+# ---- config entry data (exactly one of these) ----
+CONF_LOCATION: Final = "location"  # fixed point: {latitude, longitude}
+CONF_LOCATION_ENTITY: Final = "location_entity"  # follow this entity's position
+
+# Entities that can be followed. They must expose latitude/longitude attributes.
+LOCATION_ENTITY_DOMAINS: Final = ["zone", "person", "device_tracker"]
 
 # ---- options: monitoring ----
 CONF_TORNADO: Final = "monitor_tornado"
@@ -32,6 +36,9 @@ CONF_CRITICAL_EVENTS: Final = "critical_events"
 CONF_PERSISTENT: Final = "persistent_notification"
 CONF_NOTIFY_ON_UPDATE: Final = "notify_on_update"
 CONF_NOTIFY_ON_CLEAR: Final = "notify_on_clear"
+# Followed-entity entries only: no notifications while inside one of these zones.
+CONF_QUIET_ZONES_ENABLED: Final = "quiet_zones_enabled"
+CONF_QUIET_ZONES: Final = "quiet_zones"
 
 # ---- options: message templates ----
 CONF_TORNADO_TITLE: Final = "tornado_title"
@@ -59,7 +66,14 @@ DEFAULT_TEMPLATES: Final = {
     CONF_OTHER_TITLE: "⚠️ {{ event }} – {{ location }}",
     CONF_OTHER_MESSAGE: "{{ headline }}",
     CONF_CLEAR_TITLE: "✅ {{ event }} cleared – {{ location }}",
-    CONF_CLEAR_MESSAGE: "The {{ event }} for {{ location }} has expired or been cancelled.",
+    CONF_CLEAR_MESSAGE: (
+        "{% if reason == 'left_area' %}"
+        "{{ location }} is no longer inside the {{ event }} area. "
+        "The warning may still be in effect nearby."
+        "{% else %}"
+        "The {{ event }} for {{ location }} has expired or been cancelled."
+        "{% endif %}"
+    ),
 }
 
 DEFAULT_OPTIONS: Final = {
@@ -74,6 +88,8 @@ DEFAULT_OPTIONS: Final = {
     CONF_PERSISTENT: True,
     CONF_NOTIFY_ON_UPDATE: False,
     CONF_NOTIFY_ON_CLEAR: True,
+    CONF_QUIET_ZONES_ENABLED: False,
+    CONF_QUIET_ZONES: [],
     **DEFAULT_TEMPLATES,
 }
 

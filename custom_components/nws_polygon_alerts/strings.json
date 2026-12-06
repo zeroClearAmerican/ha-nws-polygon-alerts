@@ -3,7 +3,15 @@
     "step": {
       "user": {
         "title": "Add a location to monitor",
-        "description": "Pick the exact spot to watch. An alert only counts if this point is inside the warning polygon, not merely somewhere in the same county. More alert types, notifications and message text can be set under **Configure** after setup.",
+        "description": "Watch a fixed spot, or follow something that moves. Each entry watches one location; add more entries for more locations.",
+        "menu_options": {
+          "pin": "A fixed point on the map",
+          "entity": "Follow a zone, person or device tracker"
+        }
+      },
+      "pin": {
+        "title": "Pick a point on the map",
+        "description": "An alert only counts if this point is inside the warning polygon, not merely somewhere in the same county. More alert types, notifications and message text can be set under **Configure** after setup.",
         "data": {
           "name": "Location name",
           "location": "Location",
@@ -15,17 +23,52 @@
           "notify_devices": "Phones and tablets running the Home Assistant app. You can change this later under Configure."
         }
       },
+      "entity": {
+        "title": "Follow a zone, person or device",
+        "description": "Alerts are checked against wherever this entity is at each check, so the location moves with it. It needs GPS coordinates: a zone, a person, or a device tracker from the Home Assistant app. If it loses its position, the last known one keeps being checked.",
+        "data": {
+          "name": "Location name",
+          "location_entity": "Entity to follow",
+          "monitor_tornado": "Monitor Tornado Warnings",
+          "monitor_severe_thunderstorm": "Monitor Severe Thunderstorm Warnings",
+          "notify_devices": "Send notifications to"
+        },
+        "data_description": {
+          "name": "Leave blank to use the entity's name.",
+          "location_entity": "Router-based trackers only know home or away and can't be used.",
+          "notify_devices": "Phones and tablets running the Home Assistant app. You can change this later under Configure."
+        }
+      },
       "reconfigure": {
         "title": "Change location",
+        "menu_options": {
+          "reconfigure_pin": "A fixed point on the map",
+          "reconfigure_entity": "Follow a zone, person or device tracker"
+        }
+      },
+      "reconfigure_pin": {
+        "title": "Pick a point on the map",
         "data": {
           "name": "Location name",
           "location": "Location"
+        }
+      },
+      "reconfigure_entity": {
+        "title": "Follow a zone, person or device",
+        "data": {
+          "name": "Location name",
+          "location_entity": "Entity to follow"
+        },
+        "data_description": {
+          "name": "Leave blank to use the entity's name.",
+          "location_entity": "Router-based trackers only know home or away and can't be used."
         }
       }
     },
     "error": {
       "cannot_connect": "Couldn't reach api.weather.gov. Try again in a minute.",
-      "invalid_location": "The NWS API rejected this location. It only covers the United States and its territories."
+      "invalid_location": "The NWS API rejected this location. It only covers the United States and its territories.",
+      "no_position": "That entity doesn't have GPS coordinates right now. Pick a zone, a person, or a device tracker from the Home Assistant app (router-based trackers only know home or away)."
     },
     "abort": {
       "already_configured": "This location is already being monitored.",
@@ -66,18 +109,22 @@
           "critical_events": "Send as critical alerts",
           "persistent_notification": "Show a notification in Home Assistant",
           "notify_on_update": "Notify again when an alert is updated",
-          "notify_on_clear": "Notify when an alert clears"
+          "notify_on_clear": "Notify when an alert clears",
+          "quiet_zones_enabled": "Don't alert when in zones",
+          "quiet_zones": "Quiet zones"
         },
         "data_description": {
           "notify_devices": "Phones and tablets running the Home Assistant app that should get alerts for this location.",
           "notify_services": "Any other notify service, e.g. notify.telegram or a notify group. Leave both empty to rely on events or entities only.",
           "critical_events": "For mobile app targets these break through Do Not Disturb and silent mode (iOS critical alert / Android alarm channel).",
-          "notify_on_update": "NWS re-issues a warning with a new ID when it's extended or changed. Off means you're only alerted the first time."
+          "notify_on_update": "NWS re-issues a warning with a new ID when it's extended or changed. Off means you're only alerted the first time.",
+          "quiet_zones_enabled": "For a location that follows a person or device. While it's inside one of the zones below, no notifications are sent; sensors and events still update. If you leave the zone while still inside a warning, you're alerted then.",
+          "quiet_zones": "Only used while the switch above is on. Useful for places another location entry already covers, like Home."
         }
       },
       "messages": {
         "title": "Message text",
-        "description": "Titles and messages are Home Assistant templates. You can use `location`, `event`, `headline`, `description`, `instruction`, `area`, `severity`, `certainty`, `urgency`, `sender`, `sent`, `effective`, `expires`, `ends` and `url`, for example `{{ headline }}`. Clear a field to go back to the default.",
+        "description": "Titles and messages are Home Assistant templates. You can use `location`, `event`, `headline`, `description`, `instruction`, `area`, `severity`, `certainty`, `urgency`, `sender`, `sent`, `effective`, `expires`, `ends`, `url`, `latitude`, `longitude` and `location_entity`, plus `reason` (`ended` or `left_area`) for the cleared message, for example `{{ headline }}`. Clear a field to go back to the default.",
         "sections": {
           "tornado": {
             "name": "Tornado Warning",
@@ -124,6 +171,9 @@
       },
       "api_problem": {
         "name": "API problem"
+      },
+      "location_unavailable": {
+        "name": "Location unavailable"
       }
     },
     "sensor": {
@@ -132,6 +182,21 @@
       },
       "last_check": {
         "name": "Last successful check"
+      },
+      "warnings": {
+        "name": "Warnings"
+      },
+      "watches": {
+        "name": "Watches"
+      },
+      "advisories": {
+        "name": "Advisories"
+      },
+      "statements": {
+        "name": "Statements and outlooks"
+      },
+      "other_alerts": {
+        "name": "Other alerts"
       }
     },
     "button": {
