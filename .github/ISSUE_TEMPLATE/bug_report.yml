@@ -1,0 +1,51 @@
+name: Bug report
+description: Something isn't working, or an alert was missed, duplicated or wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If a warning was missed or sent when it shouldn't have been, please include the NWS alert (event, time and area) so it can be checked against the polygon.
+        Don't post your exact home coordinates. A nearby town is enough.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: integration-version
+    attributes:
+      label: Integration version
+      description: Shown in HACS, e.g. 0.3.0
+    validations:
+      required: true
+  - type: input
+    id: ha-version
+    attributes:
+      label: Home Assistant version
+      description: Settings → About
+    validations:
+      required: true
+  - type: dropdown
+    id: location-type
+    attributes:
+      label: Location type
+      options:
+        - Fixed pin
+        - Following a person or device
+        - Following a zone
+    validations:
+      required: true
+  - type: textarea
+    id: alert
+    attributes:
+      label: NWS alert (if this is about a specific alert)
+      description: Event name, roughly when, and the county or area. A link to the alert on weather.gov helps.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Anything from Settings → System → Logs mentioning nws_polygon_alerts. Debug logs help most.
+      render: text
