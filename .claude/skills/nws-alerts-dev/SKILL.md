@@ -79,14 +79,16 @@ CI (`.github/workflows/validate.yml`) runs hassfest, HACS validation and pytest.
 
 ## Releasing (only when the user asks)
 
-The user's own HA installs this through HACS, so **a release is how a change reaches a real instance**. There's no other live test environment, and that instance is the one watching for real tornadoes.
+The integration is in the HACS default store (since 2026-12-08), so anyone can install it, and people rely on it for tornado warnings. HACS reads GitHub releases from this repo directly: publishing a release here is all it takes to ship, with no change needed in hacs/default. The user's own HA is still the only live test instance.
 
-1. Merge to `main` with CI green.
-2. Bump `version` in `manifest.json`. Semver: patch = fix, minor = new feature/option/entity, major = breaking (removed option, renamed entity or event, changed `unique_id`).
-3. Commit, then tag `vX.Y.Z` and publish a **GitHub release** (`gh release create vX.Y.Z --generate-notes` or with written notes). A bare tag isn't enough for HACS.
-4. Optional: `--prerelease` for a trial build. HACS only offers it if "Show beta versions" is on for this repo. Ask the user whether they want one; usually a normal release is fine.
+1. Merge to `main` through a PR with CI green.
+2. Bump `version` in `manifest.json` (in the PR is fine). Semver: patch = fix, minor = new feature/option/entity, major = breaking (removed option, renamed entity or event, changed `unique_id`, stored data an older version can't read).
+3. Tag `vX.Y.Z` and publish a **GitHub release** (`gh release create vX.Y.Z --target main --notes-file ...`). A bare tag isn't enough for HACS. Release tags are protected: they can't be moved or deleted, so get the version right first.
+4. For risky changes (coordinator, matching, notifications, storage, config migration), suggest `--prerelease` first. HACS only offers it to people with "Show beta versions" on, so the user can try it before everyone gets it. Ask; don't decide for them.
 5. After install, the user checks: entities present, options menu opens, and **Send test alert** reaches their phone.
+
+**Backward compatibility is required now.** Existing config entries, `entry.data` shapes, stored files, entity ids (unique ids), event names and event fields must keep working after an update. If something has to change, migrate it (`async_migrate_entry` plus a `VERSION` bump, or tolerant `from_dict`) and add a test that loads the old shape. Anything that can't be migrated is a major version with upgrade steps in the release notes.
 
 ## Public text
 
-Commits, PR descriptions, release notes and code comments follow the user's global rules: no AI attribution, and run text through `/humanizer` before publishing (say so if it's unavailable). Release notes are user-facing, so describe what changed for someone running it.
+Commits, PR descriptions, release notes and code comments follow the user's global rules: no AI attribution, and run text through `/humanizer` before publishing (say so if it's unavailable). Release notes are user-facing and now reach people who never see this repo: describe what changed for someone running it, and call out anything they need to do after updating.
