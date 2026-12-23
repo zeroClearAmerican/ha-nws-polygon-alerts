@@ -336,7 +336,11 @@ class NWSAlertsCoordinator(DataUpdateCoordinator[AlertsData]):
                 suppressed=bool(quiet_zone) or pending,
                 quiet_zone=quiet_zone,
             )
-            persistent_notification.async_dismiss(self.hass, self._notification_id(alert))
+            # Another warning of the same type still shares the card and phone tag.
+            if not any(a.event == alert.event for a in self.tracker.active.values()):
+                tag = self._notification_id(alert)
+                persistent_notification.async_dismiss(self.hass, tag)
+                await self._clear_phones(tag)
             if self.options[CONF_NOTIFY_ON_CLEAR] and not quiet_zone and not pending:
                 await self._send(title, message, critical=False)
 
@@ -422,7 +426,10 @@ class NWSAlertsCoordinator(DataUpdateCoordinator[AlertsData]):
         if self.options[CONF_PERSISTENT]:
             self._persistent(alert, title, message)
         await self._send(
-            title, message, critical=alert.event in self.options[CONF_CRITICAL_EVENTS]
+            title,
+            message,
+            critical=alert.event in self.options[CONF_CRITICAL_EVENTS],
+            tag=self._notification_id(alert),
         )
 
     def _device_services(self) -> list[str]:
@@ -438,7 +445,10 @@ class NWSAlertsCoordinator(DataUpdateCoordinator[AlertsData]):
                     device_id,
                 )
                 continue
-            for entry_id in device.config_entries:
+            # HA removes `config_entries` in 2027.10; versions before
+            # `config_entry_id` existed only have the set.
+            entry_id = getattr(device, "config_entry_id", None)
+            for entry_id in [entry_id] if entry_id else device.config_entries:
                 entry = self.hass.config_entries.async_get_entry(entry_id)
                 if entry is None or entry.domain != "mobile_app":
                     continue
@@ -459,7 +469,24 @@ class NWSAlertsCoordinator(DataUpdateCoordinator[AlertsData]):
                 targets.append(service)
         return targets
 
-    async def _send(self, title: str, message: str, critical: bool) -> None:
+    async def _clear_phones(self, tag: str) -> None:
+        """Remove the alert from phones; critical alerts otherwise stay until swiped."""
+        for service in self._targets():
+            if service.startswith("mobile_app_") and self.hass.services.has_service(
+                "notify", service
+            ):
+                try:
+                    await self.hass.services.async_call(
+                        "notify",
+                        service,
+                        {"message": "clear_notification", "data": {"tag": tag}},
+                    )
+                except Exception:  # noqa: BLE001 - one bad target shouldn't block the rest
+                    _LOGGER.exception("Failed to clear notification via notify.%s", service)
+
+    async def _send(
+        self, title: str, message: str, critical: bool, tag: str | None = None
+    ) -> None:
         for service in self._targets():
             if not self.hass.services.has_service("notify", service):
                 _LOGGER.warning(
@@ -469,8 +496,13 @@ class NWSAlertsCoordinator(DataUpdateCoordinator[AlertsData]):
             payload: dict[str, Any] = {"title": title, "message": message}
             # Only the mobile app understands this payload; other notify
             # platforms may reject unknown data keys.
-            if critical and service.startswith("mobile_app_"):
-                payload["data"] = CRITICAL_NOTIFY_DATA
+            if service.startswith("mobile_app_"):
+                data = {**CRITICAL_NOTIFY_DATA} if critical else {}
+                if tag:
+                    # Same tag lets updates replace it and the all-clear remove it.
+                    data["tag"] = tag
+                if data:
+                    payload["data"] = data
             try:
                 await self.hass.services.async_call("notify", service, payload)
             except Exception:  # noqa: BLE001 - one bad target shouldn't block the rest

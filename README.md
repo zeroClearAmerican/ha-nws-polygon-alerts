@@ -8,7 +8,7 @@ A Home Assistant integration that watches the National Weather Service for warni
 - Turn tornado and severe thunderstorm warnings on or off, and add any other NWS event type.
 - See everything else affecting a location at a glance: sensors count the active warnings, watches, advisories, statements and other alerts there, whether or not you get notified about them.
 - Write your own title and message templates for tornado, thunderstorm, other alerts and "all clear".
-- Choose which phones and tablets get alerts for each location, plus any other `notify.*` service. Mobile app alerts can be marked **critical** so they break through Do Not Disturb.
+- Choose which phones and tablets get alerts for each location, plus any other `notify.*` service. Mobile app alerts can be marked **critical** so they break through Do Not Disturb. When a warning ends, its alert is removed from those phones, and an update to it replaces the old one.
 - Updates to a warning are recognized, so an extended warning doesn't set off your phone a second time.
 - Remembers what it already alerted on across restarts and reloads.
 
