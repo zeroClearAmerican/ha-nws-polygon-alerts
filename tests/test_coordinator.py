@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -15,6 +17,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.nws_polygon_alerts.const import (
     CONF_NOTIFY_DEVICES,
+    CONF_NOTIFY_ON_CLEAR,
     CONF_NOTIFY_SERVICES,
     CONF_PERSISTENT,
     CONF_QUIET_ZONES,
@@ -105,7 +108,9 @@ async def test_polygon_outside_location_ignored(hass: HomeAssistant, nws) -> Non
     assert hass.states.get("binary_sensor.home_active_alert").state == "off"
 
 
-async def test_mobile_app_gets_critical_payload(hass: HomeAssistant, nws) -> None:
+async def test_mobile_app_gets_critical_payload(
+    hass: HomeAssistant, nws, caplog: pytest.LogCaptureFixture
+) -> None:
     mobile = MockConfigEntry(domain="mobile_app", data={"device_name": "Pixel 9"})
     mobile.add_to_hass(hass)
     device = dr.async_get(hass).async_get_or_create(
@@ -121,7 +126,45 @@ async def test_mobile_app_gets_critical_payload(hass: HomeAssistant, nws) -> Non
     set_alerts(nws, [make_feature("a")])
     await refresh(hass, entry)
     assert len(calls) == 1
+    assert calls[0].data["data"].pop("tag")
     assert calls[0].data["data"] == CRITICAL_NOTIFY_DATA
+    # Deprecated in HA, removed in 2027.10.
+    assert "DeviceEntry.config_entries" not in caplog.text
+
+
+async def test_phone_alert_cleared_when_last_of_its_type_ends(
+    hass: HomeAssistant, nws
+) -> None:
+    mobile = MockConfigEntry(domain="mobile_app", data={"device_name": "Pixel 9"})
+    mobile.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=mobile.entry_id, identifiers={("mobile_app", "pixel9")}
+    )
+    calls = async_mock_service(hass, "notify", "mobile_app_pixel_9")
+    entry = await setup_entry(
+        hass,
+        **{
+            CONF_NOTIFY_DEVICES: [device.id],
+            CONF_PERSISTENT: False,
+            CONF_NOTIFY_ON_CLEAR: False,
+        },
+    )
+
+    set_alerts(nws, [make_feature("a"), make_feature("b")])
+    await refresh(hass, entry)
+    tag = calls[0].data["data"]["tag"]
+    calls.clear()
+
+    # "b" still covers us, so the phone keeps its alert.
+    set_alerts(nws, [make_feature("b")])
+    await refresh(hass, entry)
+    assert calls == []
+
+    set_alerts(nws, [])
+    await refresh(hass, entry)
+    assert [c.data for c in calls] == [
+        {"message": "clear_notification", "data": {"tag": tag}}
+    ]
 
 
 async def test_api_failures_keep_state_then_flag_problem(hass: HomeAssistant, nws) -> None:
