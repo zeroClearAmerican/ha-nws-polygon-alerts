@@ -167,6 +167,22 @@ async def test_phone_alert_cleared_when_last_of_its_type_ends(
     ]
 
 
+async def test_quiet_polls_dont_write_new_states(hass: HomeAssistant, nws) -> None:
+    # Every state write is a recorder row; at a 60 s poll that adds up.
+    entry = await setup_entry(hass)
+    set_alerts(nws, [])
+    await refresh(hass, entry)
+    before = {s.entity_id: s.last_updated for s in hass.states.async_all()}
+    await refresh(hass, entry)
+    changed = [
+        s.entity_id
+        for s in hass.states.async_all()
+        if s.entity_id in before and s.last_updated != before[s.entity_id]
+    ]
+    # The last-check timestamp is the only state that should move (to the second).
+    assert set(changed) <= {"sensor.home_last_successful_check"}
+
+
 async def test_api_failures_keep_state_then_flag_problem(hass: HomeAssistant, nws) -> None:
     entry = await setup_entry(hass)
     set_alerts(nws, [make_feature("a")])
