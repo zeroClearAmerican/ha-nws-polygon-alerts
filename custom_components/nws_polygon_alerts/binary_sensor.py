@@ -120,12 +120,13 @@ class ProblemBinarySensor(NWSAlertsEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        # No last-success time here: it changes every poll and would record a
+        # row each time. sensor.<name>_last_successful_check has it.
         d = self.coordinator.data
         return {
             "consecutive_failures": d.consecutive_failures,
             "failure_threshold": FAILURE_THRESHOLD,
             "last_error": d.last_error,
-            "last_success": d.last_success.isoformat() if d.last_success else None,
         }
 
 
